@@ -24,6 +24,7 @@ NAME_MAX_M = 150.0  # au-delà, on reprend la position mais pas l'enseigne : ce 
 REFRESH_DAYS = 7
 MAX_REGIONS_PER_RUN = 12  # départements interrogés par passage : la France entière se remplit en quelques passages
 PAUSE_S = 4.0
+USER_AGENT = "PleinSud/0.9 (+https://github.com/NaelNagiDoligez/Carburants-MTP)"  # contact demandé par les serveurs OSM
 BBOX_MARGIN = 0.05  # degrés autour des stations d'un département
 
 
@@ -54,15 +55,15 @@ def parse_elements(payload: dict) -> list[dict]:
 
 def fetch(bbox: tuple[float, float, float, float], session: requests.Session | None = None) -> list[dict]:
     http = session or requests.Session()
-    last_error: Exception | None = None
+    errors: list[str] = []
     for url in OVERPASS_URLS:
         try:
-            res = http.post(url, data={"data": _query(bbox)}, timeout=120, headers={"User-Agent": "carburants-mtp (projet perso, GitHub Actions)"})
+            res = http.post(url, data={"data": _query(bbox)}, timeout=120, headers={"User-Agent": USER_AGENT})
             res.raise_for_status()
             return parse_elements(res.json())
         except (requests.RequestException, ValueError) as exc:
-            last_error = exc
-    raise RuntimeError(f"Overpass injoignable : {last_error}")
+            errors.append(f"{url.split('/')[2]} : {exc}")
+    raise RuntimeError(f"Overpass injoignable : {' | '.join(errors)}")
 
 
 def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -162,6 +163,8 @@ def flatten(regions: dict) -> list[dict]:
 def refresh(path: Path, stations: list[dict] | None = None, force: bool = False, max_regions: int = MAX_REGIONS_PER_RUN) -> int:
     """Met à jour le cache OSM, département par département (les plus anciens d'abord, `max_regions` par passage).
 
+    Un département qui vient d'échouer repasse derrière les autres : sinon il bloque la file à chaque passage.
+
     Ne fait jamais échouer le workflow : un département injoignable est simplement retenté au passage suivant.
     """
     path = Path(path)
@@ -169,7 +172,8 @@ def refresh(path: Path, stations: list[dict] | None = None, force: bool = False,
     regions = _regions(cache)
     boxes = bboxes(stations or [])
     todo = [d for d in boxes if force or is_stale(cache, dep=d)]
-    todo.sort(key=lambda d: regions.get(d, {}).get("fetched_at", 0))
+    failures: dict[str, float] = dict((cache or {}).get("failures", {}))
+    todo.sort(key=lambda d: max(regions.get(d, {}).get("fetched_at", 0), failures.get(d, 0)))
     if not todo:
         print("[osm] cache à jour, rien à faire.")
         return 0
@@ -179,6 +183,7 @@ def refresh(path: Path, stations: list[dict] | None = None, force: bool = False,
             found = fetch(boxes[dep])
         except RuntimeError as exc:
             failed += 1
+            failures[dep] = time.time()
             print(f"[osm] {dep} ignoré : {exc}")
             if failed >= 2:
                 break
@@ -187,11 +192,14 @@ def refresh(path: Path, stations: list[dict] | None = None, force: bool = False,
             print(f"[osm] {dep} : réponse vide, cache conservé.")
             continue
         regions[dep] = {"fetched_at": time.time(), "stations": found}
+        failures.pop(dep, None)
         done += 1
         time.sleep(PAUSE_S)
-    if done:
+    if done or failed:
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"fetched_at": time.time(), "regions": regions, "stations": flatten(regions)}
+        # Sans aucune réussite, la date globale ne bouge pas : seul l'ordre des prochains essais change.
+        fetched_at = time.time() if done else (cache or {}).get("fetched_at", 0)
+        payload = {"fetched_at": fetched_at, "regions": regions, "stations": flatten(regions), "failures": failures}
         path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"[osm] {done} département(s) mis à jour, {len(todo) - done} restant(s) à rafraîchir.")
     return 0

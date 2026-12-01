@@ -88,3 +88,23 @@ def test_legacy_cache_counts_as_herault_and_gard():
 def test_bboxes_per_department():
     b = osm.bboxes([{"dep": "34", "lat": 43.0, "lon": 3.0}, {"dep": "34", "lat": 44.0, "lon": 4.0}])
     assert b["34"] == (42.95, 2.95, 44.05, 4.05)
+
+
+def test_failed_department_goes_to_the_back_of_the_queue(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_fetch(bbox, session=None):
+        calls.append(bbox)
+        if bbox[0] < 44:  # le département 34 échoue toujours
+            raise RuntimeError("Overpass injoignable")
+        return [{"osm_id": "node/1", "lat": bbox[0], "lon": bbox[1], "name": None, "brand": None}]
+
+    monkeypatch.setattr(osm, "fetch", fake_fetch)
+    monkeypatch.setattr(osm, "PAUSE_S", 0)
+    pts = [{"dep": "34", "lat": 43.6, "lon": 3.8}, {"dep": "30", "lat": 44.5, "lon": 4.1}]
+    path = tmp_path / "osm.json"
+    osm.refresh(path, pts, max_regions=1)
+    osm.refresh(path, pts, max_regions=1)
+    assert [c[0] < 44 for c in calls] == [True, False]
+    cache = osm.read_cache(path)
+    assert set(cache["regions"]) == {"30"} and "34" in cache["failures"]

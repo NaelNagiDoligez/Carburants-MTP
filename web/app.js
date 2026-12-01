@@ -557,6 +557,21 @@ let maplib = null;
 let map = null;
 let markers = [];
 const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
+// Mentions de la carte écrites ici, en dur : le contrôle d'attribution de MapLibre 5.x injecte le HTML fourni
+// par le serveur de tuiles avec un filtre contournable (CVE-2026-85061). Il reste donc désactivé.
+const MAP_CREDITS = [["OpenFreeMap", "https://openfreemap.org"], ["© OpenMapTiles", "https://openmaptiles.org"], ["© OpenStreetMap", "https://www.openstreetmap.org/copyright"]];
+const creditsControl = () => {
+  let el;
+  return {
+    onAdd() {
+      el = document.createElement("div");
+      el.className = "maplibregl-ctrl maplibregl-ctrl-attrib";
+      el.innerHTML = MAP_CREDITS.map(([name, url]) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`).join(" · ");
+      return el;
+    },
+    onRemove() { el.remove(); },
+  };
+};
 function loadMapLib() {
   if (window.maplibregl) return Promise.resolve(window.maplibregl);
   return new Promise((resolve, reject) => {
@@ -625,8 +640,9 @@ async function renderMap() {
     }
     map = new maplib.Map({
       container: els.map, style: recolor(baseStyle, currentPalette()), center: [o.lon, o.lat], zoom: 12,
-      attributionControl: { compact: true },
+      attributionControl: false,
     });
+    map.addControl(creditsControl(), "bottom-left");
     map.addControl(new maplib.NavigationControl({ showCompass: false }), "bottom-right");
     document.addEventListener("themechange", () => map.setStyle(recolor(baseStyle, currentPalette())));
   }
@@ -1256,7 +1272,9 @@ els.rideNext.addEventListener("click", () => {
 els.rideGo.addEventListener("click", () => { const r = ranked.slice(0, RIDE_MAX)[rideIdx]; if (r) go(r.station.id); });
 
 // ---------- Trajet : les stations sur la route ----------
-// Adresse -> position : Base Adresse Nationale (api-adresse.data.gouv.fr). Itinéraire : serveur public OSRM.
+// Adresse -> position : Base Adresse Nationale, via la Géoplateforme de l'IGN. Itinéraire : serveur public OSRM.
+// L'ancienne adresse (annoncée fermée fin janvier 2026) ne sert plus que de secours.
+const GEOCODERS = ["https://data.geopf.fr/geocodage/search", "https://api-adresse.data.gouv.fr/search/"];
 const CORRIDORS = [1, 2, 5];
 const TRIP_LIST = 8;
 let trip = null;
@@ -1270,8 +1288,16 @@ function tripName(t) {
 }
 async function geocode(q) {
   const o = state.placeId === "gps" ? state.gps : placeById(state.placeId); // proche de soi si on sait où l'on est
-  const res = await fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&limit=5${o ? `&lat=${o.lat}&lon=${o.lon}` : ""}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const query = `?q=${encodeURIComponent(q)}&limit=5${o ? `&lat=${o.lat}&lon=${o.lon}` : ""}`;
+  let res = null, failure = null;
+  for (const base of GEOCODERS) {
+    try {
+      res = await fetch(base + query);
+      if (res.ok) break;
+      failure = new Error(`HTTP ${res.status}`);
+    } catch (e) { failure = e; }
+  }
+  if (!res?.ok) throw failure;
   const j = await res.json();
   return (j.features || []).map((f) => ({
     label: f.properties.label, short: f.properties.city || f.properties.name, detail: f.properties.context,
@@ -1526,10 +1552,11 @@ async function renderTripMap(rows) {
   if (!tripMap) {
     box.innerHTML = "";
     tripMap = new maplib.Map({
-      container: box, style: recolor(baseStyle, currentPalette()), center: [trip.dest.lon, trip.dest.lat], zoom: 8, attributionControl: { compact: true },
+      container: box, style: recolor(baseStyle, currentPalette()), center: [trip.dest.lon, trip.dest.lat], zoom: 8, attributionControl: false,
       cooperativeGestures: true,
       locale: { "CooperativeGesturesHandler.MobileHelpText": "Deux doigts pour déplacer la carte", "CooperativeGesturesHandler.WindowsHelpText": "Ctrl + molette pour zoomer", "CooperativeGesturesHandler.MacHelpText": "⌘ + molette pour zoomer" },
     });
+    tripMap.addControl(creditsControl(), "bottom-left");
     tripMap.on("style.load", drawTripRoute);
     document.addEventListener("themechange", () => tripMap?.setStyle(recolor(baseStyle, currentPalette())));
   }
@@ -2650,7 +2677,7 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 // À chaque retour au premier plan, on compare le numéro de version du service worker (sw.js, jamais en cache) avec celui
 // chargé au lancement. S'il a changé, un bandeau propose de recharger : pas besoin de recréer le raccourci.
 // BUILD doit être identique au CACHE de sw.js (vérifié par web/tests/version.test.mjs).
-const BUILD = "plein-sud-v42";
+const BUILD = "plein-sud-v43";
 {
   const versionOf = async () => {
     try {

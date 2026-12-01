@@ -80,6 +80,14 @@ def test_load_keeps_original_first_seen(tables, tmp_path):
     assert (stored["first_seen_at"] == NOW).all()
 
 
+def test_upsert_does_not_rewrite_unchanged_days(tables, tmp_path):
+    _, events = tables
+    load.upsert_events(events, tmp_path)
+    before = {f: f.stat().st_mtime_ns for f in load.events_dir(tmp_path).glob("*.parquet")}
+    assert load.upsert_events(events, tmp_path) == 0
+    assert {f: f.stat().st_mtime_ns for f in before} == before
+
+
 def test_quality_ok(tables):
     _, events = tables
     assert quality.check_events(events, now=NOW) == []

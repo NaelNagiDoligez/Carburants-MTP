@@ -57,7 +57,10 @@ def upsert_events(events: pd.DataFrame, data_dir: Path) -> int:
             existing = pd.read_parquet(path)
             merged = pd.concat([existing, chunk], ignore_index=True)
             merged = merged.drop_duplicates(KEY, keep="first")  # garde le first_seen_at d'origine
-            new_total += len(merged) - len(existing)
+            added = len(merged) - len(existing)
+            if not added:
+                continue  # rien de neuf : on ne réécrit pas (une montée de version de pyarrow changerait tous les fichiers)
+            new_total += added
         else:
             merged = chunk.drop_duplicates(KEY, keep="first")
             new_total += len(merged)
