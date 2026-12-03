@@ -507,6 +507,7 @@ function showView(next) {
   }
   if (next === "fav") renderFavs();
   if (next === "map") renderMap();
+  else if (map) { clearTimeout(mapReleaseT); mapReleaseT = setTimeout(() => { if (view !== "map") releaseMap(); }, 30000); }
   if (next === "log") renderLog();
   if (next === "trip") renderTrip();
   window.scrollTo({ top: 0 });
@@ -557,8 +558,8 @@ let maplib = null;
 let map = null;
 let markers = [];
 const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
-// Mentions de la carte écrites ici, en dur : le contrôle d'attribution de MapLibre 5.x injecte le HTML fourni
-// par le serveur de tuiles avec un filtre contournable (CVE-2026-85061). Il reste donc désactivé.
+// Mentions de la carte écrites ici, en dur : rien du serveur de tuiles n'est injecté dans la page (MapLibre 5.x avait une
+// faille là-dessus, CVE-2026-85061, corrigée en 6.4.1) et un contrôle de moins à construire.
 const MAP_CREDITS = [["OpenFreeMap", "https://openfreemap.org"], ["© OpenMapTiles", "https://openmaptiles.org"], ["© OpenStreetMap", "https://www.openstreetmap.org/copyright"]];
 const creditsControl = () => {
   let el;
@@ -572,20 +573,20 @@ const creditsControl = () => {
     onRemove() { el.remove(); },
   };
 };
+// MapLibre 6 est un module ES (le worker se charge tout seul depuis le même dossier) : il n'arrive qu'à la première carte.
+let mapLibPromise = null;
 function loadMapLib() {
-  if (window.maplibregl) return Promise.resolve(window.maplibregl);
-  return new Promise((resolve, reject) => {
+  if (!mapLibPromise) {
     const css = document.createElement("link");
     css.rel = "stylesheet";
     css.href = "vendor/maplibre/maplibre-gl.css";
     document.head.append(css);
-    const js = document.createElement("script");
-    js.src = "vendor/maplibre/maplibre-gl.js";
-    js.onload = () => resolve(window.maplibregl);
-    js.onerror = reject;
-    document.head.append(js);
-  });
+    mapLibPromise = import("./vendor/maplibre/maplibre-gl.mjs").catch((e) => { mapLibPromise = null; css.remove(); throw e; });
+  }
+  return mapLibPromise;
 }
+// Carte : au plus 2 pixels par pixel CSS (un iPhone en a 3 : 2,25 fois moins de pixels à dessiner, donc moins de GPU et de batterie).
+const MAP_PERF = { pixelRatio: Math.min(window.devicePixelRatio || 1, 2), fadeDuration: 120 };
 const MAP_PALETTES = {
   light: { bg: "#F3EDE0", water: "#C7DAE5", park: "#DDE5CF", building: "#E7DECD", road: "#FFFFFF", major: "#EBCB8E", rail: "#CBBFA8", text: "#6A5F55", halo: "#F3EDE0", boundary: "#C4B392" },
   dark: { bg: "#0E1430", water: "#1A2856", park: "#16254A", building: "#151D40", road: "#25305C", major: "#6B5A33", rail: "#2E3A6A", text: "#A8AECB", halo: "#0E1430", boundary: "#46528A" },
@@ -623,7 +624,19 @@ function flowerPin(n, top, label) {
   el.textContent = String(n);
   return el;
 }
+// La carte garde un contexte WebGL et ses tuiles en mémoire : une fois l'onglet quitté (30 s), on la libère ;
+// elle se reconstruit en un instant au retour (le style est déjà là).
+let mapReleaseT = 0;
+document.addEventListener("themechange", () => map?.setStyle(recolor(baseStyle, currentPalette())));
+function releaseMap() {
+  if (!map) return;
+  for (const m of markers) m.remove();
+  markers = [];
+  map.remove();
+  map = null;
+}
 async function renderMap() {
+  clearTimeout(mapReleaseT);
   try {
     maplib = maplib || (await loadMapLib());
   } catch {
@@ -640,11 +653,10 @@ async function renderMap() {
     }
     map = new maplib.Map({
       container: els.map, style: recolor(baseStyle, currentPalette()), center: [o.lon, o.lat], zoom: 12,
-      attributionControl: false,
+      attributionControl: false, ...MAP_PERF,
     });
     map.addControl(creditsControl(), "bottom-left");
     map.addControl(new maplib.NavigationControl({ showCompass: false }), "bottom-right");
-    document.addEventListener("themechange", () => map.setStyle(recolor(baseStyle, currentPalette())));
   }
   for (const m of markers) m.remove();
   markers = [];
@@ -1552,7 +1564,7 @@ async function renderTripMap(rows) {
   if (!tripMap) {
     box.innerHTML = "";
     tripMap = new maplib.Map({
-      container: box, style: recolor(baseStyle, currentPalette()), center: [trip.dest.lon, trip.dest.lat], zoom: 8, attributionControl: false,
+      container: box, style: recolor(baseStyle, currentPalette()), center: [trip.dest.lon, trip.dest.lat], zoom: 8, attributionControl: false, ...MAP_PERF,
       cooperativeGestures: true,
       locale: { "CooperativeGesturesHandler.MobileHelpText": "Deux doigts pour déplacer la carte", "CooperativeGesturesHandler.WindowsHelpText": "Ctrl + molette pour zoomer", "CooperativeGesturesHandler.MacHelpText": "⌘ + molette pour zoomer" },
     });
@@ -2677,7 +2689,7 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 // À chaque retour au premier plan, on compare le numéro de version du service worker (sw.js, jamais en cache) avec celui
 // chargé au lancement. S'il a changé, un bandeau propose de recharger : pas besoin de recréer le raccourci.
 // BUILD doit être identique au CACHE de sw.js (vérifié par web/tests/version.test.mjs).
-const BUILD = "plein-sud-v43";
+const BUILD = "plein-sud-v44";
 {
   const versionOf = async () => {
     try {
@@ -2707,5 +2719,5 @@ const BUILD = "plein-sud-v43";
   check(); // dès le lancement : si le code chargé est plus ancien que le serveur, on le dit tout de suite
   document.addEventListener("visibilitychange", check);
   addEventListener("pageshow", check);
-  setInterval(check, 10 * 60000);
+  setInterval(check, 30 * 60000); // en plus des retours au premier plan : une appli ouverte en veille ne sonde pas le réseau pour rien
 }

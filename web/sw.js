@@ -1,5 +1,5 @@
 // Service worker : l'interface fonctionne hors ligne, les prix viennent du réseau en priorité.
-const CACHE = "plein-sud-v43";
+const CACHE = "plein-sud-v44";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "garden.js", "theme.js", "catalog.js", "rank.js", "trip.js", "chart.js", "friends.js", "zone.js", "coulisses.html", "confidentialite.html", "manifest.webmanifest", "icons/icon.svg", "fonts/archivo-wdth.woff2", "fonts/young-serif.woff2"];
 
 self.addEventListener("install", (e) => {
@@ -37,8 +37,10 @@ self.addEventListener("fetch", (e) => {
   // Données, pages, scripts et styles : réseau d'abord (prix frais, et surtout page + styles + scripts toujours de la même
   // version : plus besoin de recharger deux fois), cache en secours hors ligne ou si le réseau tarde (3 s) pour le code.
   // Polices et icônes : cache d'abord.
-  const isCode = /\.(js|css|html|webmanifest)$/.test(url.pathname) || url.pathname.endsWith("/");
-  const networkFirst = url.pathname.includes("/data/") || e.request.mode === "navigate" || isCode;
+  // vendor/ (MapLibre, ~1 Mo) ne change qu'avec le numéro de version du cache : cache d'abord, jamais revalidé.
+  const isVendor = url.pathname.includes("/vendor/");
+  const isCode = !isVendor && (/\.(js|css|html|webmanifest)$/.test(url.pathname) || url.pathname.endsWith("/"));
+  const networkFirst = !isVendor && (url.pathname.includes("/data/") || e.request.mode === "navigate" || isCode);
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(e.request);

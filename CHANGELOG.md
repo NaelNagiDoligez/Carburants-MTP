@@ -2,7 +2,8 @@
 
 ## Prochaine version — toute la France
 
-- Sécurité (carte) : les mentions du fond de carte sont écrites dans l'appli et le contrôle d'attribution de MapLibre est désactivé (CVE-2026-85061).
+- Sécurité (carte) : MapLibre 6.4.1 (corrige CVE-2026-85061) ; les mentions du fond de carte restent écrites dans l'appli.
+- Sobriété : carte limitée à 2 pixels par pixel CSS et libérée 30 s après avoir quitté l'onglet, MapLibre servi depuis le cache sans revalidation, minuteries du thème et de la version moins fréquentes (arrêt en arrière-plan).
 - Recherche d'adresse : passage à la Géoplateforme de l'IGN, l'ancienne adresse restant en secours.
 - Collecte : les jours sans nouveauté ne sont plus réécrits ; un département OpenStreetMap en échec ne bloque plus la file.
 - Premier lancement : l'écran « Où es-tu ? » explique à quoi sert la position avant que le téléphone ne demande l'autorisation.

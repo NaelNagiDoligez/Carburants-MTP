@@ -67,6 +67,11 @@
   window.pleinSudTheme = { sunTimes, resolve, apply, mode };
   apply();
   // Le soleil se couche pendant que l'appli est ouverte : on bascule toute seule.
-  setInterval(() => apply(), 60000);
+  // Minuterie seulement quand la page est visible ; au retour on recalcule tout de suite.
+  let tick = setInterval(() => apply(), 60000);
+  document.addEventListener("visibilitychange", () => {
+    clearInterval(tick);
+    if (document.visibilityState === "visible") { apply(); tick = setInterval(() => apply(), 60000); }
+  });
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => apply());
 })();
