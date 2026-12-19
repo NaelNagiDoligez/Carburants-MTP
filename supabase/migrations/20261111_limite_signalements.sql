@@ -1,5 +1,5 @@
 -- Appliquée dans Supabase le 11 nov. 2026 (migration « limite_signalements »).
--- Les 4 migrations précédentes sont dans Supabase (table supabase_migrations.schema_migrations), pas encore dans ce dépôt.
+-- Les 4 migrations précédentes (20261101… et 20261102…) sont dans ce même dossier.
 -- Au plus 30 signalements « épuisé / il y en a » par personne et par heure : évite le remplissage de la base et le harcèlement d'amis.
 create function public.stock_reports_limit() returns trigger
 language plpgsql security definer set search_path = '' as $$

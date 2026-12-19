@@ -5,9 +5,13 @@ name: Supabase actif (amis)
 # On fait trois types d'activité (REST, Auth, connexion Postgres directe), trois fois par semaine
 # (GitHub retarde ou saute des déclenchements ; avec un écart maximal de 3 jours, un passage manqué reste couvert).
 # Le travail est en échec bruyant : GitHub envoie un e-mail au propriétaire si un appel ne passe pas.
+#
+# 19 déc. 2026 : déclenchement planifié RETIRÉ. Supabase remet le projet en pause malgré ces appels, et le projet n'est
+# plus utilisé : sur un projet en pause, chaque passage échouerait et enverrait un e-mail. Lancement manuel seulement.
+# Pour le réactiver, remettre le bloc ci-dessous sous « on: » (voir supabase/README.md) :
+#   schedule:
+#     - cron: "41 6 * * 1,3,5"
 on:
-  schedule:
-    - cron: "41 6 * * 1,3,5"
   workflow_dispatch:
 
 permissions:
